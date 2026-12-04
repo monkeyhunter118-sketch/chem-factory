@@ -52,8 +52,8 @@ body {
 }
 
 /* Entity Visual Classes */
-.conveyor, .conveyor-curve, .conveyor-curve-left, .conveyor-t, .conveyor-cross, .splitter { 
-    background-color: rgba(255, 255, 255, 0.05); 
+.conveyor, .conveyor-curve, .conveyor-curve-left, .conveyor-t, .conveyor-cross, .splitter {
+    background-color: rgba(255, 255, 255, 0.05);
     color: #fbc531;
     font-size: 20px;
     background-size: 20px 20px !important;
@@ -98,30 +98,30 @@ body {
 }
 
 /* BASE MIXER STYLING (GEEN position: relative meer om verspringen te voorkomen) */
-.mixer-base { 
+.mixer-base {
     border-radius: 8px;
     box-shadow: inset 0 0 6px rgba(0,0,0,0.4);
 }
 
 /* MIXER TIER 1: GROEN STANDAARD */
-.mixer-mk1 { 
-    background-color: rgba(32, 191, 107, 0.25); 
-    border: 2px solid #20bf6b; 
+.mixer-mk1 {
+    background-color: rgba(32, 191, 107, 0.25);
+    border: 2px solid #20bf6b;
     color: #20bf6b;
 }
 
 /* MIXER TIER 2: BLAUW SNEL */
-.mixer-mk2 { 
-    background-color: rgba(9, 132, 227, 0.3); 
-    border: 2px solid #0984e3; 
+.mixer-mk2 {
+    background-color: rgba(9, 132, 227, 0.3);
+    border: 2px solid #0984e3;
     color: #74b9ff;
     box-shadow: inset 0 0 8px rgba(9, 132, 227, 0.5), 0 0 8px rgba(9, 132, 227, 0.3);
 }
 
 /* MIXER TIER 3: PAARS HYPER */
-.mixer-mk3 { 
-    background-color: rgba(162, 155, 254, 0.35); 
-    border: 2px solid #a29bfe; 
+.mixer-mk3 {
+    background-color: rgba(162, 155, 254, 0.35);
+    border: 2px solid #a29bfe;
     color: #fd79a8;
     box-shadow: inset 0 0 10px rgba(162, 155, 254, 0.6), 0 0 12px rgba(162, 155, 254, 0.4);
 }
@@ -167,10 +167,10 @@ body {
     transition: width 0.2s linear;
 }
 
-.inleverpunt { 
-    background-color: rgba(247, 183, 49, 0.25); 
-    border: 2px dashed #f7b731; 
-    border-radius: 8px; 
+.inleverpunt {
+    background-color: rgba(247, 183, 49, 0.25);
+    border: 2px dashed #f7b731;
+    border-radius: 8px;
     color: #f7b731;
 }
 
@@ -258,28 +258,39 @@ body {
     align-items: center;
     font-size: 13px;
 }
-.btn-build:hover:not(:disabled) { 
-    background-color: #2c323d; 
+.btn-build:hover:not(:disabled) {
+    background-color: #2c323d;
     border-color: #4f5b66;
 }
-.btn-build.selected { 
-    background-color: #2563eb; 
-    border-color: #3b82f6; 
-    color: white; 
+.btn-build.selected {
+    background-color: #2563eb;
+    border-color: #3b82f6;
+    color: white;
     font-weight: bold;
 }
-.btn-build:disabled { 
-    opacity: 0.4; 
-    cursor: not-allowed; 
+.btn-build:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
 }
 
-::-webkit-scrollbar {
-    width: 6px;
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: #181a1f; }
+::-webkit-scrollbar-thumb { background: #333842; border-radius: 3px; }
+
+/* Make the mixer outlet arrow clear and visible beyond the mixer edge. */
+.mixer-base::after {
+    width: auto !important;
+    height: auto !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    font-size: 24px !important;
+    font-weight: 900 !important;
+    line-height: 1 !important;
+    color: #fff !important;
+    text-shadow: 0 0 4px #000, 0 0 8px #20bf6b !important;
 }
-::-webkit-scrollbar-track {
-    background: #181a1f;
-}
-::-webkit-scrollbar-thumb {
-    background: #333842;
-    border-radius: 3px;
-}
+.mixer-base.dir-0::after { top: -19px !important; }
+.mixer-base.dir-1::after { right: -19px !important; }
+.mixer-base.dir-2::after { bottom: -19px !important; }
+.mixer-base.dir-3::after { left: -19px !important; }
