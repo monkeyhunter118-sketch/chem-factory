@@ -18,9 +18,35 @@ let blueprintStep = 0;
 let bpStartX = null;
 let bpStartY = null;
 
-const grid = {}; 
-let items = []; 
+const grid = {};
+let items = [];
 let itemIdCounter = 0;
+
+// Show the mixer outlet in the same direction as its configured direction.
+const mixerOutletStyle = document.createElement('style');
+mixerOutletStyle.textContent = `
+    .mixer-base::after {
+        position: absolute;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 15px;
+        height: 15px;
+        border: 1px solid rgba(255,255,255,.75);
+        border-radius: 50%;
+        background: #111827;
+        color: #fff;
+        font-size: 11px;
+        line-height: 1;
+        pointer-events: none;
+    }
+    .mixer-base.dir-0::after { content: '↑'; top: -9px; left: 50%; transform: translateX(-50%); }
+    .mixer-base.dir-1::after { content: '→'; right: -9px; top: 50%; transform: translateY(-50%); }
+    .mixer-base.dir-2::after { content: '↓'; bottom: -9px; left: 50%; transform: translateX(-50%); }
+    .mixer-base.dir-3::after { content: '←'; left: -9px; top: 50%; transform: translateY(-50%); }
+`;
+document.head.appendChild(mixerOutletStyle);
 
 // ITEM TRANSPORTEREN & VISUELE POSITIE BEREKENINGEN
 function updateVisualPosition(item, slotIndex = 0) {
@@ -45,7 +71,7 @@ function spawnItem(type, x, y) {
     const id = itemIdCounter++;
     const el = document.createElement('div');
     el.className = 'item';
-    
+
     const icon = ITEM_ICONS[type] || '🧪';
     const color = ELEMENT_COLORS[type] || RECIPES.find(r => r.id === type)?.color || '#20bf6b';
     el.style.backgroundColor = color;
@@ -93,7 +119,7 @@ function updateDynamicMarketPrices() {
     updateUI();
 }
 
-// HOOFDTICK LUS FOR ENGINE & MIXERS
+// HOOFDTICK LUS VOOR ENGINE & MIXERS
 function gameTick() {
     tickCounter++;
     const now = Date.now();
@@ -109,7 +135,7 @@ function gameTick() {
             if (now - entity.lastSpawnTime >= 2000) {
                 const [x, y] = key.split(',').map(Number);
                 const elemType = entity.type.replace('source-', '').toUpperCase();
-                
+
                 const cellItems = items.filter(i => i.x === x && i.y === y);
                 if (cellItems.length < 3) {
                     spawnItem(elemType, x, y);
@@ -132,13 +158,13 @@ function gameTick() {
 
         if (currentCell) {
             let moveDirs = [];
-            
+
             if (currentCell.type.startsWith('source-') || currentCell.type.startsWith('conveyor')) {
-                moveDirs = [ DIRS[currentCell.dir] ];
+                moveDirs = [DIRS[currentCell.dir]];
             } else if (currentCell.type === 'splitter') {
                 const mainDir = currentCell.dir;
                 const outDir = (currentCell.splitToggle === 0) ? (mainDir + 3) % 4 : (mainDir + 1) % 4;
-                moveDirs = [ DIRS[outDir] ];
+                moveDirs = [DIRS[outDir]];
             }
 
             for (const dirVec of moveDirs) {
@@ -149,10 +175,9 @@ function gameTick() {
 
                 if (nextX >= 0 && nextX < GRID_WIDTH && nextY >= 0 && nextY < GRID_HEIGHT) {
                     if (nextCell && (nextCell.type.startsWith('conveyor') || nextCell.type === 'splitter' || nextCell.type.startsWith('mixer') || nextCell.type === 'inleverpunt')) {
-                        
                         const itemsOnNextCell = items.filter(i => i.x === nextX && i.y === nextY);
                         const maxCap = (nextCell.type.startsWith('conveyor') || nextCell.type === 'splitter') ? 3 : 1;
-                        
+
                         if (itemsOnNextCell.length < maxCap) {
                             item.x = nextX;
                             item.y = nextY;
@@ -172,7 +197,7 @@ function gameTick() {
                             } else if (nextCell.type === 'inleverpunt') {
                                 const saleValue = processItemSale(item.type);
                                 triggerAnimation(nextCell, 'anim-sell');
-                                showFloatingText(nextKey, `+€${saleValue.toLocaleString('nl-NL')}`, "#20bf6b");
+                                showFloatingText(nextKey, `+€${saleValue.toLocaleString('nl-NL')}`, '#20bf6b');
                                 itemsToRemove.push(item);
                             }
                             break;
@@ -204,36 +229,36 @@ function gameTick() {
                     const recipe = entity.craftingState.recipe;
                     let outputTarget = null;
 
-                    for (const dir of DIRS) {
-                        const tx = mx + dir.dx; ty = my + dir.dy;
-                        const targetCell = grid[`${tx},${ty}`];
+                    // Each mixer has one output point, indicated by its direction arrow.
+                    const outletDir = DIRS[entity.dir];
+                    const tx = mx + outletDir.dx;
+                    const ty = my + outletDir.dy;
+                    const targetCell = grid[`${tx},${ty}`];
 
-                        if (targetCell && (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter' || targetCell.type === 'inleverpunt' || targetCell.type.startsWith('mixer'))) {
-                            const itemsOnTarget = items.filter(i => i.x === tx && i.y === ty);
-                            const maxCap = (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter') ? 3 : 1;
-                            if (itemsOnTarget.length < maxCap) {
-                                outputTarget = { x: tx, y: ty };
-                                break;
-                            }
+                    if (targetCell && (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter' || targetCell.type === 'inleverpunt' || targetCell.type.startsWith('mixer'))) {
+                        const itemsOnTarget = items.filter(i => i.x === tx && i.y === ty);
+                        const maxCap = (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter') ? 3 : 1;
+                        if (itemsOnTarget.length < maxCap) {
+                            outputTarget = { x: tx, y: ty };
                         }
                     }
 
                     if (outputTarget) {
-                        const targetCell = grid[`${outputTarget.x},${outputTarget.y}`];
+                        const outputCell = grid[`${outputTarget.x},${outputTarget.y}`];
                         triggerAnimation(entity, 'anim-mix');
-                        
-                        if (targetCell.type === 'inleverpunt') {
+
+                        if (outputCell.type === 'inleverpunt') {
                             const saleValue = processItemSale(recipe.id);
-                            triggerAnimation(targetCell, 'anim-sell');
-                            showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+€${saleValue.toLocaleString('nl-NL')}`, "#20bf6b");
-                        } else if (targetCell.type.startsWith('mixer')) {
-                            targetCell.inventory[recipe.id] = (targetCell.inventory[recipe.id] || 0) + 1;
-                            triggerAnimation(targetCell, 'anim-mix');
+                            triggerAnimation(outputCell, 'anim-sell');
+                            showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+€${saleValue.toLocaleString('nl-NL')}`, '#20bf6b');
+                        } else if (outputCell.type.startsWith('mixer')) {
+                            outputCell.inventory[recipe.id] = (outputCell.inventory[recipe.id] || 0) + 1;
+                            triggerAnimation(outputCell, 'anim-mix');
                             showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+${recipe.id}`, recipe.color);
                         } else {
                             spawnItem(recipe.id, outputTarget.x, outputTarget.y);
                         }
-                        
+
                         showFloatingText(key, `🧪 ${recipe.formula}`, recipe.color);
                         entity.craftingState = null;
                         if (pbar) pbar.style.width = '0%';
@@ -292,7 +317,7 @@ function sellEntireFactory() {
 
     const centerX = Math.floor((window.innerWidth - 340) / (2 * CELL_SIZE));
     const centerY = Math.floor(window.innerHeight / (2 * CELL_SIZE));
-    showFloatingText(`${centerX},${centerY}`, `🏢 FABRIEK VERKOCHT (+€${totalRefund.toLocaleString('nl-NL')})`, "#fbc531");
+    showFloatingText(`${centerX},${centerY}`, `🏢 FABRIEK VERKOCHT (+€${totalRefund.toLocaleString('nl-NL')})`, '#fbc531');
 }
 
 function upgradeLevel() {
@@ -308,11 +333,11 @@ function upgradeLevel() {
         items = [];
         money += 1000;
         updateUI();
-        
+
         const centerX = Math.floor((window.innerWidth - 340) / (2 * CELL_SIZE));
         const centerY = Math.floor(window.innerHeight / (2 * CELL_SIZE));
-        showFloatingText(`${centerX},${centerY}`, `🚀 FABRIEK GEÜPGRADED NAAR LVL ${playerLevel}!`, "#fbc531");
+        showFloatingText(`${centerX},${centerY}`, `🚀 FABRIEK GEÜPGRADED NAAR LVL ${playerLevel}!`, '#fbc531');
     } else {
-        alert("Niet genoeg saldo om je fabriek te upgraden!");
+        alert('Niet genoeg saldo om je fabriek te upgraden!');
     }
 }
