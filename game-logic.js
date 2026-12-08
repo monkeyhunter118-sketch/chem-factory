@@ -22,6 +22,41 @@ const grid = {};
 let items = [];
 let itemIdCounter = 0;
 
+// Give every game level its own mixer. A mixer only crafts recipes for its level.
+const MIXER_LEVELS = [
+    { level: 1, id: 'mixer', name: '🧪 Mixer Mk1 (Level 1)', price: 300, speed: 1.0 },
+    { level: 2, id: 'mixer-mk2', name: '🧪 Mixer Mk2 (Level 2)', price: 700, speed: 1.15 },
+    { level: 3, id: 'mixer-mk3', name: '🧪 Mixer Mk3 (Level 3)', price: 1200, speed: 1.3 },
+    { level: 4, id: 'mixer-mk4', name: '🧪 Mixer Mk4 (Level 4)', price: 2500, speed: 1.45 },
+    { level: 5, id: 'mixer-mk5', name: '🧪 Mixer Mk5 (Level 5)', price: 4500, speed: 1.6 }
+];
+
+MIXER_LEVELS.forEach(spec => {
+    const existing = BUILDINGS.find(building => building.id === spec.id);
+    const mixerDefinition = { ...spec, lvl: spec.level };
+    delete mixerDefinition.level;
+    if (existing) Object.assign(existing, mixerDefinition);
+    else BUILDINGS.push(mixerDefinition);
+});
+
+function getMixerLevel(mixer) {
+    const definition = MIXER_LEVELS.find(spec => spec.id === mixer.type);
+    return definition ? definition.level : 1;
+}
+
+// Keep mixer placement arrows in sync with the current build direction.
+const buildMenu = document.getElementById('build-buttons');
+if (buildMenu) {
+    new MutationObserver(() => {
+        buildMenu.querySelectorAll('.btn-build').forEach(button => {
+            const label = button.querySelector('span');
+            if (!label || !/Mixer Mk[1-5]/.test(label.textContent)) return;
+            const nameWithoutArrow = label.textContent.replace(/^(⬆️|➡️|⬇️|⬅️)\s*/, '');
+            label.textContent = `${DIR_ARROWS[currentBuildDir]} ${nameWithoutArrow}`;
+        });
+    }).observe(buildMenu, { childList: true });
+}
+
 // Show the mixer outlet in the same direction as its configured direction.
 const mixerOutletStyle = document.createElement('style');
 mixerOutletStyle.textContent = `
@@ -124,24 +159,19 @@ function gameTick() {
     tickCounter++;
     const now = Date.now();
 
-    if (tickCounter % 8 === 0) {
-        updateDynamicMarketPrices();
-    }
+    if (tickCounter % 8 === 0) updateDynamicMarketPrices();
 
     // 1. Bron spawner cooldown (2000ms)
     for (const key in grid) {
         const entity = grid[key];
-        if (entity.type.startsWith('source-')) {
-            if (now - entity.lastSpawnTime >= 2000) {
-                const [x, y] = key.split(',').map(Number);
-                const elemType = entity.type.replace('source-', '').toUpperCase();
-
-                const cellItems = items.filter(i => i.x === x && i.y === y);
-                if (cellItems.length < 3) {
-                    spawnItem(elemType, x, y);
-                    entity.lastSpawnTime = now;
-                    triggerAnimation(entity, 'anim-push');
-                }
+        if (entity.type.startsWith('source-') && now - entity.lastSpawnTime >= 2000) {
+            const [x, y] = key.split(',').map(Number);
+            const elemType = entity.type.replace('source-', '').toUpperCase();
+            const cellItems = items.filter(i => i.x === x && i.y === y);
+            if (cellItems.length < 3) {
+                spawnItem(elemType, x, y);
+                entity.lastSpawnTime = now;
+                triggerAnimation(entity, 'anim-push');
             }
         }
     }
@@ -152,58 +182,49 @@ function gameTick() {
     // 2. Transport over lopende banden en splitsers
     items.forEach(item => {
         if (item.movedThisTick) return;
-
         const currentKey = `${item.x},${item.y}`;
         const currentCell = grid[currentKey];
+        if (!currentCell) return;
 
-        if (currentCell) {
-            let moveDirs = [];
+        let moveDirs = [];
+        if (currentCell.type.startsWith('source-') || currentCell.type.startsWith('conveyor')) {
+            moveDirs = [DIRS[currentCell.dir]];
+        } else if (currentCell.type === 'splitter') {
+            const mainDir = currentCell.dir;
+            const outDir = (currentCell.splitToggle === 0) ? (mainDir + 3) % 4 : (mainDir + 1) % 4;
+            moveDirs = [DIRS[outDir]];
+        }
 
-            if (currentCell.type.startsWith('source-') || currentCell.type.startsWith('conveyor')) {
-                moveDirs = [DIRS[currentCell.dir]];
-            } else if (currentCell.type === 'splitter') {
-                const mainDir = currentCell.dir;
-                const outDir = (currentCell.splitToggle === 0) ? (mainDir + 3) % 4 : (mainDir + 1) % 4;
-                moveDirs = [DIRS[outDir]];
-            }
+        for (const dirVec of moveDirs) {
+            const nextX = item.x + dirVec.dx;
+            const nextY = item.y + dirVec.dy;
+            const nextKey = `${nextX},${nextY}`;
+            const nextCell = grid[nextKey];
 
-            for (const dirVec of moveDirs) {
-                const nextX = item.x + dirVec.dx;
-                const nextY = item.y + dirVec.dy;
-                const nextKey = `${nextX},${nextY}`;
-                const nextCell = grid[nextKey];
+            if (nextX >= 0 && nextX < GRID_WIDTH && nextY >= 0 && nextY < GRID_HEIGHT && nextCell &&
+                (nextCell.type.startsWith('conveyor') || nextCell.type === 'splitter' || nextCell.type.startsWith('mixer') || nextCell.type === 'inleverpunt')) {
+                const itemsOnNextCell = items.filter(i => i.x === nextX && i.y === nextY);
+                const maxCap = (nextCell.type.startsWith('conveyor') || nextCell.type === 'splitter') ? 3 : 1;
+                if (itemsOnNextCell.length >= maxCap) continue;
 
-                if (nextX >= 0 && nextX < GRID_WIDTH && nextY >= 0 && nextY < GRID_HEIGHT) {
-                    if (nextCell && (nextCell.type.startsWith('conveyor') || nextCell.type === 'splitter' || nextCell.type.startsWith('mixer') || nextCell.type === 'inleverpunt')) {
-                        const itemsOnNextCell = items.filter(i => i.x === nextX && i.y === nextY);
-                        const maxCap = (nextCell.type.startsWith('conveyor') || nextCell.type === 'splitter') ? 3 : 1;
+                item.x = nextX;
+                item.y = nextY;
+                item.lastDir = DIRS.findIndex(d => d.dx === dirVec.dx && d.dy === dirVec.dy);
+                item.movedThisTick = true;
+                if (currentCell.type === 'splitter') currentCell.splitToggle = 1 - currentCell.splitToggle;
+                updateVisualPosition(item, itemsOnNextCell.length);
 
-                        if (itemsOnNextCell.length < maxCap) {
-                            item.x = nextX;
-                            item.y = nextY;
-                            item.lastDir = DIRS.findIndex(d => d.dx === dirVec.dx && d.dy === dirVec.dy);
-                            item.movedThisTick = true;
-
-                            if (currentCell.type === 'splitter') {
-                                currentCell.splitToggle = 1 - currentCell.splitToggle;
-                            }
-
-                            updateVisualPosition(item, itemsOnNextCell.length);
-
-                            if (nextCell.type.startsWith('mixer')) {
-                                nextCell.inventory[item.type] = (nextCell.inventory[item.type] || 0) + 1;
-                                triggerAnimation(nextCell, 'anim-mix');
-                                itemsToRemove.push(item);
-                            } else if (nextCell.type === 'inleverpunt') {
-                                const saleValue = processItemSale(item.type);
-                                triggerAnimation(nextCell, 'anim-sell');
-                                showFloatingText(nextKey, `+€${saleValue.toLocaleString('nl-NL')}`, '#20bf6b');
-                                itemsToRemove.push(item);
-                            }
-                            break;
-                        }
-                    }
+                if (nextCell.type.startsWith('mixer')) {
+                    nextCell.inventory[item.type] = (nextCell.inventory[item.type] || 0) + 1;
+                    triggerAnimation(nextCell, 'anim-mix');
+                    itemsToRemove.push(item);
+                } else if (nextCell.type === 'inleverpunt') {
+                    const saleValue = processItemSale(item.type);
+                    triggerAnimation(nextCell, 'anim-sell');
+                    showFloatingText(nextKey, `+€${saleValue.toLocaleString('nl-NL')}`, '#20bf6b');
+                    itemsToRemove.push(item);
                 }
+                break;
             }
         }
     });
@@ -213,83 +234,69 @@ function gameTick() {
         cellItems.forEach((item, slotIndex) => updateVisualPosition(item, slotIndex));
     }
 
-    // 3. Chemische Mixers bereiding
+    // 3. Chemische mixers: each mixer crafts recipes belonging to its own level only.
     for (const key in grid) {
         const entity = grid[key];
-        if (entity.type.startsWith('mixer')) {
-            const [mx, my] = key.split(',').map(Number);
-            const pbar = document.getElementById(`pbar-${mx}-${my}`);
+        if (!entity.type.startsWith('mixer')) continue;
+        const [mx, my] = key.split(',').map(Number);
+        const pbar = document.getElementById(`pbar-${mx}-${my}`);
+        const mixerLevel = getMixerLevel(entity);
 
-            if (entity.craftingState) {
-                entity.craftingState.progress += entity.speedMultiplier;
-                const pct = (entity.craftingState.progress / entity.craftingState.maxProgress) * 100;
-                if (pbar) pbar.style.width = `${Math.min(100, pct)}%`;
+        if (entity.craftingState) {
+            entity.craftingState.progress += entity.speedMultiplier;
+            const pct = (entity.craftingState.progress / entity.craftingState.maxProgress) * 100;
+            if (pbar) pbar.style.width = `${Math.min(100, pct)}%`;
 
-                if (entity.craftingState.progress >= entity.craftingState.maxProgress) {
-                    const recipe = entity.craftingState.recipe;
-                    let outputTarget = null;
+            if (entity.craftingState.progress >= entity.craftingState.maxProgress) {
+                const recipe = entity.craftingState.recipe;
+                const outletDir = DIRS[entity.dir];
+                const tx = mx + outletDir.dx;
+                const ty = my + outletDir.dy;
+                const targetCell = grid[`${tx},${ty}`];
+                let outputTarget = null;
 
-                    // Each mixer has one output point, indicated by its direction arrow.
-                    const outletDir = DIRS[entity.dir];
-                    const tx = mx + outletDir.dx;
-                    const ty = my + outletDir.dy;
-                    const targetCell = grid[`${tx},${ty}`];
-
-                    if (targetCell && (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter' || targetCell.type === 'inleverpunt' || targetCell.type.startsWith('mixer'))) {
-                        const itemsOnTarget = items.filter(i => i.x === tx && i.y === ty);
-                        const maxCap = (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter') ? 3 : 1;
-                        if (itemsOnTarget.length < maxCap) {
-                            outputTarget = { x: tx, y: ty };
-                        }
-                    }
-
-                    if (outputTarget) {
-                        const outputCell = grid[`${outputTarget.x},${outputTarget.y}`];
-                        triggerAnimation(entity, 'anim-mix');
-
-                        if (outputCell.type === 'inleverpunt') {
-                            const saleValue = processItemSale(recipe.id);
-                            triggerAnimation(outputCell, 'anim-sell');
-                            showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+€${saleValue.toLocaleString('nl-NL')}`, '#20bf6b');
-                        } else if (outputCell.type.startsWith('mixer')) {
-                            outputCell.inventory[recipe.id] = (outputCell.inventory[recipe.id] || 0) + 1;
-                            triggerAnimation(outputCell, 'anim-mix');
-                            showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+${recipe.id}`, recipe.color);
-                        } else {
-                            spawnItem(recipe.id, outputTarget.x, outputTarget.y);
-                        }
-
-                        showFloatingText(key, `🧪 ${recipe.formula}`, recipe.color);
-                        entity.craftingState = null;
-                        if (pbar) pbar.style.width = '0%';
-                    }
+                if (targetCell && (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter' || targetCell.type === 'inleverpunt' || targetCell.type.startsWith('mixer'))) {
+                    const itemsOnTarget = items.filter(i => i.x === tx && i.y === ty);
+                    const maxCap = (targetCell.type.startsWith('conveyor') || targetCell.type === 'splitter') ? 3 : 1;
+                    if (itemsOnTarget.length < maxCap) outputTarget = { x: tx, y: ty };
                 }
+
+                if (outputTarget) {
+                    const outputCell = grid[`${outputTarget.x},${outputTarget.y}`];
+                    triggerAnimation(entity, 'anim-mix');
+                    if (outputCell.type === 'inleverpunt') {
+                        const saleValue = processItemSale(recipe.id);
+                        triggerAnimation(outputCell, 'anim-sell');
+                        showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+€${saleValue.toLocaleString('nl-NL')}`, '#20bf6b');
+                    } else if (outputCell.type.startsWith('mixer')) {
+                        outputCell.inventory[recipe.id] = (outputCell.inventory[recipe.id] || 0) + 1;
+                        triggerAnimation(outputCell, 'anim-mix');
+                        showFloatingText(`${outputTarget.x},${outputTarget.y}`, `+${recipe.id}`, recipe.color);
+                    } else {
+                        spawnItem(recipe.id, outputTarget.x, outputTarget.y);
+                    }
+
+                    showFloatingText(key, `🧪 ${recipe.formula}`, recipe.color);
+                    entity.craftingState = null;
+                    if (pbar) pbar.style.width = '0%';
+                }
+            }
+        } else {
+            let targetRecipes = [];
+            if (entity.selectedRecipe && entity.selectedRecipe !== 'AUTO') {
+                const specificRecipe = RECIPES.find(r => r.id === entity.selectedRecipe);
+                if (specificRecipe && specificRecipe.lvl === mixerLevel && specificRecipe.lvl <= playerLevel) targetRecipes = [specificRecipe];
             } else {
-                let targetRecipes = [];
-                if (entity.selectedRecipe && entity.selectedRecipe !== 'AUTO') {
-                    const specificRecipe = RECIPES.find(r => r.id === entity.selectedRecipe);
-                    if (specificRecipe && specificRecipe.lvl <= playerLevel) targetRecipes = [specificRecipe];
-                } else {
-                    targetRecipes = RECIPES.filter(r => r.lvl <= playerLevel).sort((a, b) => b.currentValue - a.currentValue);
-                }
+                targetRecipes = RECIPES.filter(r => r.lvl === mixerLevel && r.lvl <= playerLevel)
+                    .sort((a, b) => b.currentValue - a.currentValue);
+            }
 
-                for (const recipe of targetRecipes) {
-                    let canMake = true;
-                    for (const [elem, count] of Object.entries(recipe.req)) {
-                        if ((entity.inventory[elem] || 0) < count) {
-                            canMake = false;
-                            break;
-                        }
-                    }
-
-                    if (canMake) {
-                        for (const [elem, count] of Object.entries(recipe.req)) {
-                            entity.inventory[elem] -= count;
-                        }
-                        entity.craftingState = { recipe: recipe, progress: 0, maxProgress: recipe.craftTicks };
-                        break;
-                    }
-                }
+            for (const recipe of targetRecipes) {
+                const canMake = Object.entries(recipe.req).every(([elem, count]) => (entity.inventory[elem] || 0) >= count);
+                if (!canMake) continue;
+                for (const [elem, count] of Object.entries(recipe.req)) entity.inventory[elem] -= count;
+                entity.craftingState = { recipe, progress: 0, maxProgress: recipe.craftTicks };
+                break;
             }
         }
     }
