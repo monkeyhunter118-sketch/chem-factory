@@ -10,6 +10,9 @@ let currentBuildDir = 1;
 let activeMixerKey = null;
 let currentTab = 'build';
 let tickCounter = 0;
+let marketStabilized = false;
+let salesThisTick = 0;
+let marketPricesAtTickStart = null;
 
 // BLAUWDRUK STATUS
 let savedBlueprint = null;
@@ -43,45 +46,6 @@ function getMixerLevel(mixer) {
     const definition = MIXER_LEVELS.find(spec => spec.id === mixer.type);
     return definition ? definition.level : 1;
 }
-
-// Keep mixer placement arrows in sync with the current build direction.
-const buildMenu = document.getElementById('build-buttons');
-if (buildMenu) {
-    new MutationObserver(() => {
-        buildMenu.querySelectorAll('.btn-build').forEach(button => {
-            const label = button.querySelector('span');
-            if (!label || !/Mixer Mk[1-5]/.test(label.textContent)) return;
-            const nameWithoutArrow = label.textContent.replace(/^(⬆️|➡️|⬇️|⬅️)\s*/, '');
-            label.textContent = `${DIR_ARROWS[currentBuildDir]} ${nameWithoutArrow}`;
-        });
-    }).observe(buildMenu, { childList: true });
-}
-
-// Show the mixer outlet in the same direction as its configured direction.
-const mixerOutletStyle = document.createElement('style');
-mixerOutletStyle.textContent = `
-    .mixer-base::after {
-        position: absolute;
-        z-index: 2;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 15px;
-        height: 15px;
-        border: 1px solid rgba(255,255,255,.75);
-        border-radius: 50%;
-        background: #111827;
-        color: #fff;
-        font-size: 11px;
-        line-height: 1;
-        pointer-events: none;
-    }
-    .mixer-base.dir-0::after { content: '↑'; top: -9px; left: 50%; transform: translateX(-50%); }
-    .mixer-base.dir-1::after { content: '→'; right: -9px; top: 50%; transform: translateY(-50%); }
-    .mixer-base.dir-2::after { content: '↓'; bottom: -9px; left: 50%; transform: translateX(-50%); }
-    .mixer-base.dir-3::after { content: '←'; left: -9px; top: 50%; transform: translateY(-50%); }
-`;
-document.head.appendChild(mixerOutletStyle);
 
 // ITEM TRANSPORTEREN & VISUELE POSITIE BEREKENINGEN
 function updateVisualPosition(item, slotIndex = 0) {
@@ -134,15 +98,34 @@ function processItemSale(itemType) {
 
     if (recipe) {
         value = recipe.currentValue;
-        recipe.currentValue = Math.max(recipe.minPrice, Math.floor(recipe.currentValue * 0.95));
+        if (!marketStabilized) {
+            recipe.currentValue = Math.max(recipe.minPrice, Math.floor(recipe.currentValue * 0.95));
+        }
     }
 
     money += value;
+    salesThisTick++;
+
+    // Bulk deliveries stabilize the market: undo any price movement from this
+    // delivery tick, then keep all recipe prices fixed for the rest of the game.
+    if (!marketStabilized && salesThisTick > 1) {
+        marketStabilized = true;
+        RECIPES.forEach(item => {
+            const priceAtTickStart = marketPricesAtTickStart?.[item.id];
+            if (priceAtTickStart !== undefined) item.currentValue = priceAtTickStart;
+        });
+    }
+
     updateUI();
     return value;
 }
 
 function updateDynamicMarketPrices() {
+    if (marketStabilized) {
+        updateUI();
+        return;
+    }
+
     RECIPES.forEach(recipe => {
         if (recipe.lvl <= playerLevel) {
             const maxPrice = Math.floor(recipe.baseValue * 2.0);
@@ -160,6 +143,11 @@ function gameTick() {
     const now = Date.now();
 
     if (tickCounter % 8 === 0) updateDynamicMarketPrices();
+
+    // Snapshot after any scheduled market update. If multiple products are
+    // delivered during this tick, restore these values and freeze the market.
+    salesThisTick = 0;
+    marketPricesAtTickStart = Object.fromEntries(RECIPES.map(recipe => [recipe.id, recipe.currentValue]));
 
     // 1. Bron spawner cooldown (2000ms)
     for (const key in grid) {
